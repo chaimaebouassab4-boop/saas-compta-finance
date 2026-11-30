@@ -1,15 +1,17 @@
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from app.database import Base
-from app.main import prototype_app as app, db
+from app.main import app, db
 
 @pytest.fixture
 def client():
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
+    with engine.begin() as connection:
+        connection.execute(text("CREATE TABLE m3_invoices (id TEXT, organization_id TEXT, status TEXT)"))
     factory = sessionmaker(bind=engine, expire_on_commit=False)
     def test_db():
         with factory() as session:
@@ -38,9 +40,15 @@ def test_two_accounts_are_isolated_and_invitations_are_single_use(client):
     assert [o["id"] for o in client.get("/organizations", headers=alice).json()] == [org_a]
     assert [o["id"] for o in client.get("/organizations", headers=bob).json()] == [org_b]
     assert client.get(f"/organizations/{org_b}", headers=alice).status_code == 403
+    assert client.get(f"/organizations/{org_a}/permissions", headers=alice).json() == {
+        "manager": True,
+        "processor": True,
+        "role": "company_owner",
+    }
+    assert client.get(f"/organizations/{org_a}/permissions", headers=bob).status_code == 403
     assert client.get(f"/organizations/{org_a}/members", headers=bob).status_code == 403
     assert client.post(f"/organizations/{org_a}/invitations", headers=bob).status_code == 403
-    assert [o["id"] for o in client.get("/supervision", headers=alice).json()["organizations"]] == [org_a]
+    assert [o["organization_id"] for o in client.get("/supervision", headers=alice).json()] == [org_a]
     invitation = client.post(f"/organizations/{org_a}/invitations", headers=alice).json()["token"]
     assert client.post("/invitations/accept", headers=bob, json={"token": invitation}).status_code == 200
     assert client.post("/invitations/accept", headers=bob, json={"token": invitation}).status_code == 400

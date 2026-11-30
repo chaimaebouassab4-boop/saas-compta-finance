@@ -1,17 +1,17 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { module1 } from "@/lib/module1-api";
 export const Route = createFileRoute("/_authenticated")({ component: SessionGate });
 function SessionGate() {
   const [sessionVerified, setSessionVerified] = useState(false);
   const [sessionError, setSessionError] = useState("");
   useEffect(() => {
     let active = true;
-    supabase.auth
-      .getUser()
-      .then(({ data, error }) => {
+    module1.auth
+      .session()
+      .then((user) => {
         if (!active) return;
-        if (error || !data.user) location.replace("/connexion");
+        if (!user) location.replace("/connexion");
         else setSessionVerified(true);
       })
       .catch(() => {

@@ -1,6 +1,37 @@
-import type { Tables } from "@/integrations/supabase/types";
 export type Line = { description: string; quantity: number; unit_price: number; tax_rate: number };
-export type Invoice = Tables<"invoices">;
+export type Invoice = {
+  id: string;
+  organization_id: string;
+  kind: "purchase" | "sale";
+  status:
+    | "imported"
+    | "needs_review"
+    | "needs_correction"
+    | "validated"
+    | "draft"
+    | "issued"
+    | "partially_paid"
+    | "paid";
+  invoice_number: string;
+  invoice_date: string | null;
+  due_date: string | null;
+  counterparty_name: string;
+  currency: string;
+  subtotal: number;
+  tax_amount: number;
+  total: number;
+  paid_amount: number;
+  document_path: string | null;
+  document_name: string | null;
+  extraction_mode: string;
+  extracted_fields: Line[];
+  notes: string;
+  validated_by: string | null;
+  validated_at: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+};
 export const labels: Record<Invoice["status"], string> = {
   imported: "Importé",
   needs_review: "À vérifier",

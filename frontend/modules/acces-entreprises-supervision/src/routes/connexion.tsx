@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
-import { supabase } from "@/integrations/supabase/client";
-import { lovable } from "@/integrations/lovable";
+import { module1 } from "@/lib/module1-api";
 export const Route = createFileRoute("/connexion")({ component: ConnexionPage });
 function ConnexionPage() {
   const [isSigningUp, setIsSigningUp] = useState(false),
@@ -17,22 +16,13 @@ function ConnexionPage() {
       const email = String(formData.get("email")),
         password = String(formData.get("password"));
       if (isSigningUp) {
-        const { data, error } = await supabase.auth.signUp({
+        await module1.auth.register({
           email,
           password,
-          options: {
-            data: { full_name: String(formData.get("name")), workspace_kind: String(formData.get("kind")) },
-            emailRedirectTo: location.origin + "/espace",
-          },
+          full_name: String(formData.get("name")),
         });
-        if (error) throw error;
-        if (!data.session) {
-          setMessage("Consultez votre e-mail pour confirmer votre compte, puis connectez-vous.");
-          return;
-        }
       } else {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
-        if (error) throw error;
+        await module1.auth.login({ email, password });
       }
       location.assign("/espace");
     } catch (e) {
@@ -96,29 +86,13 @@ function ConnexionPage() {
             />
           </label>
           <button className="btn primary" disabled={isSubmitting}>
-            {isSubmitting ? "Veuillez patienter…" : isSigningUp ? "Créer mon compte" : "Se connecter"}
+            {isSubmitting
+              ? "Veuillez patienter…"
+              : isSigningUp
+                ? "Créer mon compte"
+                : "Se connecter"}
           </button>
         </form>
-        <button
-          className="btn"
-          disabled={isSubmitting}
-          onClick={async () => {
-            setIsSubmitting(true);
-            try {
-              const result = await lovable.auth.signInWithOAuth("google", {
-                redirect_uri: location.origin + "/espace",
-              });
-              if (result.error) throw result.error;
-              if (!result.redirected) location.assign("/espace");
-            } catch (e) {
-              setMessage(String(e));
-            } finally {
-              setIsSubmitting(false);
-            }
-          }}
-        >
-          Continuer avec Google
-        </button>
         {message && (
           <p role="status" className="notice">
             {message}

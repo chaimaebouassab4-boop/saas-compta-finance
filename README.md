@@ -5,9 +5,9 @@ Socle de travail pour un SaaS destiné aux cabinets comptables 🏢 et aux PME �
 ## 🎯 Périmètre V1
 
 - 🔐 Gestion des accès, des cabinets, des entreprises clientes et de la supervision.
-- 📤 Dépôt et suivi des factures, extraction et contrôles assistés à définir et implémenter.
+- 📤 Dépôt PDF et suivi des factures raccordés ; l’OCR et l’extraction assistée restent à implémenter.
 - ✅ Validation humaine, ventes, achats, paiements et indicateurs 📊.
-- 🧱 Isolation des données entre entreprises, à définir comme règle commune et à appliquer dans chaque module.
+- 🧱 Isolation tenant-scoped implémentée dans les API actuelles ; validation PostgreSQL multi-service encore à réaliser.
 
 ⚠️ L'OCR, l'IA 🤖, l'antivirus 🦠, le chiffrement 🔒, l'authentification multifacteur, les contrôles de sécurité 🛡️ et les intégrations 🔌 ne sont pas annoncés comme fonctionnels : ils restent à concevoir et à implémenter. Odoo pourra être étudié ultérieurement 🔭 et ne fait pas partie du socle initial.
 
@@ -18,26 +18,40 @@ Socle de travail pour un SaaS destiné aux cabinets comptables 🏢 et aux PME �
 3. 🧑‍💼 Le comptable examine les données et alertes proposées 🚨, puis corrige ✏️, valide ✅ ou rejette ❌ la facture.
 4. 📈 Les données validées alimentent le suivi des achats, ventes et paiements ainsi que les indicateurs autorisés.
 
-🤝 Les échanges et statuts détaillés seront convenus ensemble en semaine 1 dans [docs/contracts](docs/contracts/README.md). Les équipes peuvent avancer avec des mocks 🎭 jusqu'à l'intégration hebdomadaire.
+🤝 Les contrats décrivent l’implémentation actuelle dans [docs/contracts](docs/contracts/README.md). Les tests utilisent des comptes fictifs ; le parcours navigateur complet et l’intégration PostgreSQL restent à valider.
 
 ## 🗺️ Structure du dépôt
 
 - 🖥️ `frontend/modules/` : interface regroupée par les trois modules.
 - ⚙️ `backend/modules/` : API et logique métier, regroupées par module.
-- 🧱 `backend/shared/tenant-isolation/` : règles générales d'isolation entre entreprises, portées par le membre 1.
+- 🧱 `backend/modules/` : contrôle d’appartenance et isolation tenant-scoped par API.
 - 🛠️ `worker/modules/traitement-factures/` : emplacement réservé aux traitements différés du module factures, si retenus.
-- 📜 `docs/contracts/` : contrats de données, API, statuts et permissions à définir en semaine 1.
+- 📜 `docs/contracts/` : contrats de données, API, statuts et permissions actuellement implémentés.
 - 🐳 `infra/` : configuration locale et Docker, portée par le membre 2.
 - 🔍 `tests/security/cross-tenant/` : tests croisés d'isolation et de sécurité entre entreprises.
 - 📚 `docs/` : répartition et décisions d'architecture.
 
-💡 Aucun framework ni langage n'est imposé. Les dossiers sont des points de départ ; ce dépôt ne contient pas encore d'application exécutable.
+💡 Le socle applicatif actuel utilise React/TanStack, FastAPI et PostgreSQL. Les opérations du frontend passent par les API backend et une base PostgreSQL commune.
 
 ## 🚀 Démarrage du projet
 
-Le dépôt contient pour l'instant la documentation 📝 et la structure initiale 🏗️, pas de code applicatif ni de configuration Docker exécutable. En semaine 1, l'équipe doit choisir sa stack, compléter les contrats communs, puis ajouter les commandes d'installation, de lancement et de test à cette section et à `infra/README.md`.
+Créer une base PostgreSQL locale, puis définir le même `DATABASE_URL` dans les fichiers `.env` de chaque module backend, à partir de leurs `.env.example`. Pour le module 2, configurer aussi `STORAGE_PATH` vers un dossier local privé.
 
-Après accord sur la stack, le démarrage local devra être documenté avec les prérequis, la configuration d'environnement (à partir d'un fichier exemple sans secret 🔑), la base de données 🗄️ et les services nécessaires. 🚫 Ne jamais utiliser de vraies factures ni données clients comme fixtures.
+Appliquer les migrations dans l’ordre, depuis le dossier de chaque module :
+
+1. `backend/modules/acces-entreprises-supervision` : `python -m alembic upgrade head`
+2. `backend/modules/traitement-factures` : `python -m alembic upgrade head`
+3. `backend/modules/validation-ventes-achats-paiements` : `python -m alembic upgrade head`
+
+Démarrer ensuite les API dans des terminaux séparés depuis le dossier correspondant :
+
+- Module 1 : `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`
+- Module 2 : `python -m uvicorn app.main:app --host 127.0.0.1 --port 8001`
+- Module 3 : `python -m uvicorn app.main:app --host 127.0.0.1 --port 8002`
+
+Enfin, depuis `frontend/modules/acces-entreprises-supervision`, lancer `npm run dev`. Vite transmet les appels API aux trois services FastAPI. Les tests de chaque backend se lancent avec `python -m pytest -q` depuis son dossier ; les tests frontend avec `npm test`.
+
+⚠️ La migration des données existantes du projet Supabase est suspendue jusqu’à validation de l’inventaire anonymisé et du plan décrits dans [docs/SUPABASE_TO_POSTGRES.md](docs/SUPABASE_TO_POSTGRES.md). 🚫 Ne jamais utiliser de vraies factures ni données clients comme fixtures.
 
 ---
 
@@ -54,7 +68,7 @@ Chaque membre développe le frontend, le backend, les données, les tests et les
 - 🖥️ Frontend : connexion, gestion des utilisateurs et espace du responsable de cabinet (entreprises clientes, état des dossiers, affectations de comptables).
 - ⚙️ Backend : API des utilisateurs, entreprises, rôles et affectations comptable–entreprise.
 - 🗄️ Données : cabinets, entreprises, utilisateurs, rôles et affectations.
-- 🛡️ Sécurité : authentification et contrôle des rôles, avec les mécanismes précis à décider et implémenter.
+- 🛡️ Sécurité : authentification par sessions opaques, hash de mots de passe et contrôle des rôles côté API ; revue et tests PostgreSQL encore requis.
 - 📊 Données et indicateurs : score de risque ou de retard et statistiques d'avancement, à concevoir ; aucune IA n'est encore implémentée.
 - 🔁 Responsabilités transversales : règle générale d'isolation entre entreprises et base de l'interface commune (menu, thème 🎨, composants).
 

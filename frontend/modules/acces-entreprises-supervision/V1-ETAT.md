@@ -1,23 +1,20 @@
-# V1 Mizane — état de livraison locale
+# V1 Mizane — état local
 
-Démarrer depuis ce dossier : `npm run dev -- --port 8080`.
+## Démarrage
 
-- Accueil : http://localhost:8080/
-- Démonstration : http://localhost:8080/demo
-- Comptes réels : http://localhost:8080/connexion
+Créer et migrer la base PostgreSQL, lancer les trois API FastAPI puis le frontend selon les instructions de la racine du dépôt. Le frontend utilise Vite pour proxyfier les API locales.
 
-## Disponible
-Accueil responsive en français, connexion/inscription, création d’organisation, profil, sélection d’entreprise, import PDF/images avec aperçu privé, saisie guidée et contrôles, correction et validation comptable, création/émission de ventes, paiements partiels, indicateurs calculés, graphiques mensuels, recherche/filtres et historique. Invitations comptables par code utilisant les fonctions existantes.
+## Fonctionnalités actuellement raccordées
 
-Les comptes réels sont reliés au client Supabase généré du projet et aux tables existantes. Les restrictions RLS sont actives sur les tables principales et le bucket finance-documents est privé. Aucun schéma ni fichier généré n’a été modifié manuellement.
+- Connexion/inscription, profil, organisations, memberships, invitations et permissions via le module 1 PostgreSQL.
+- Dépôt et téléchargement privé de PDF via le module 2 ; seules les factures PDF sont acceptées.
+- Création, modification, validation, audit et paiement de factures via le module 3.
+- Mode démonstration avec des données fictives en mémoire.
 
-La démonstration utilise uniquement des données fictives en mémoire, sans écriture dans Supabase. Elle se réinitialise en rechargeant la page. Ses imports restent dans la session. Aucune extraction OCR ou IA n’est active ; les documents réels nécessitent une saisie manuelle. Les lignes sont enregistrées avec la facture dans extracted_fields afin que leur enregistrement soit atomique.
+L’application n’utilise plus les clients Supabase ou Lovable Auth. Les anciennes migrations SQL/Drizzle restent présentes comme référence pour le futur mapping. L’OCR/IA, la confirmation e-mail, Google OAuth, l’affectation cabinet–client et une machine d’état formelle ne sont pas fournis.
 
 ## Vérifications et limites
-Compilation de production, vérification TypeScript et sept tests : routage, calculs, doublons, import/saisie/validation et paiement partiel. Parcours de correction/validation également vérifié dans le navigateur.
 
-Le parcours réel de bout en bout (confirmation e-mail, deux comptes entreprise/comptable, upload privé et rechargement des données) reste à vérifier avec des comptes de test. La présence des politiques ne constitue pas un audit de sécurité complet. Les contrôles métier côté base existants n’ont pas été renforcés ici.
+Les tests frontend (12), le build, le contrôle TypeScript et ESLint (aucune erreur, six avertissements Fast Refresh) passent. Les suites backend passent avec SQLite : module 1 (2), module 2 (3), module 3 (1). Les trois migrations produisent leur SQL hors ligne ; elles n’ont pas été appliquées à un serveur PostgreSQL disponible ici.
 
-Les modifications sont locales. Aucune publication ni synchronisation GitHub/Lovable n’a été effectuée. Cette copie n’a pas de dossier .git. L’aperçu hébergé Lovable reste donc inchangé.
-
-Export PDF, numérotation légale automatique, avoirs, gestion avancée du cabinet, OCR et connecteur Odoo restent à développer. Les factures de vente disposent d’un aperçu à l’écran ; ce n’est pas une garantie de conformité fiscale.
+Aucun parcours navigateur réel avec une base PostgreSQL et deux organisations n’a été réalisé. Les données existantes du projet hébergé n’ont pas été consultées, exportées, importées ou supprimées. Voir le [plan d’inventaire et de migration](../../../docs/SUPABASE_TO_POSTGRES.md) avant toute bascule de données. Le projet reste à valider avant production.

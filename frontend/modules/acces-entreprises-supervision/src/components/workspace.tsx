@@ -14,8 +14,6 @@ import {
   Check,
   X,
 } from "lucide-react";
-import { supabase } from "@/integrations/supabase/client";
-import type { Tables, Json } from "@/integrations/supabase/types";
 import {
   blankInvoice,
   demoInvoices,
@@ -28,7 +26,14 @@ import {
 } from "@/lib/finance";
 import type { Invoice, Line } from "@/lib/finance";
 import { module1, type Organization as Org, type Supervision } from "@/lib/module1-api";
-type Event = Pick<Tables<"invoice_events">, "action" | "created_at" | "user_id" | "details">;
+import { module2 } from "@/lib/module2-api";
+import { module3 } from "@/lib/module3-api";
+type Event = {
+  action: string;
+  created_at: string;
+  user_id: string;
+  details: Record<string, unknown>;
+};
 const nav = [
   ["dashboard", "Tableau de bord", LayoutDashboard],
   ["import", "Importer des pièces", FileUp],
@@ -38,9 +43,6 @@ const nav = [
   ["profile", "Mon profil", Settings],
 ] as const;
 const newLine = (): Line => ({ description: "", quantity: 1, unit_price: 0, tax_rate: 20 });
-function fail(error: unknown) {
-  if (error) throw error;
-}
 export function Workspace({ demo }: { demo: boolean }) {
   const [tab, T] = useState("dashboard"),
     [orgs, O] = useState<Org[]>([]),
@@ -74,13 +76,10 @@ export function Workspace({ demo }: { demo: boolean }) {
     if (demo && selected) demoHistory.current[selected.id] = events;
   }, [events, selected, demo]);
   async function load() {
-    const [a, b] = await Promise.all([
-      module1.organizations(),
-      supabase.from("invoices").select("*").order("created_at", { ascending: false }),
-    ]);
-    fail(b.error);
+    const a = await module1.organizations();
+    const b = await Promise.all(a.map((organization) => module3.invoices(organization.id)));
     O(a);
-    I(b.data || []);
+    I(b.flat());
     OI((prev) => prev || a[0]?.id || "");
     setSupervision(await module1.supervision());
   }
@@ -98,21 +97,13 @@ export function Workspace({ demo }: { demo: boolean }) {
       B(false);
       return;
     }
-    const { data: subscription } = supabase.auth.onAuthStateChange((event, session) => {
-      if (event === "SIGNED_OUT" && !session) location.assign("/connexion");
-    });
     (async () => {
       try {
-        const { data, error } = await supabase.auth.getUser();
-        fail(error);
-        if (!data.user) {
-          location.assign("/connexion");
-          return;
-        }
+        const account = await module1.auth.session();
         if (!active) return;
-        U(data.user.id);
+        U(account.id);
         const profile = await module1.profile();
-        N(profile.full_name || data.user.user_metadata["full_name"] || "");
+        N(profile.full_name);
         AV(profile.avatar_url || "");
         await load();
       } catch (e) {
@@ -123,7 +114,6 @@ export function Workspace({ demo }: { demo: boolean }) {
     })();
     return () => {
       active = false;
-      subscription.subscription.unsubscribe();
     };
   }, [demo]);
   useEffect(() => {
@@ -137,7 +127,13 @@ export function Workspace({ demo }: { demo: boolean }) {
         if (active) {
           PR(permissions.processor);
           MA(permissions.manager);
-          R(permissions.role === "firm_manager" ? "Responsable du cabinet" : permissions.processor ? "Comptable" : "Entreprise");
+          R(
+            permissions.role === "firm_manager"
+              ? "Responsable du cabinet"
+              : permissions.processor
+                ? "Comptable"
+                : "Entreprise",
+          );
         }
       } catch (e) {
         M(errorText(e));
@@ -178,19 +174,9 @@ export function Workspace({ demo }: { demo: boolean }) {
     V(blobs[i.id] || "");
     if (!demo) {
       await action(async () => {
-        const r = await supabase
-          .from("invoice_events")
-          .select("*")
-          .eq("invoice_id", i.id)
-          .order("created_at", { ascending: false });
-        fail(r.error);
-        E(r.data || []);
+        E(await module3.events(i.id));
         if (i.document_path) {
-          const d = await supabase.storage
-            .from("finance-documents")
-            .createSignedUrl(i.document_path, 600);
-          fail(d.error);
-          V(d.data?.signedUrl || "");
+          V(await module2.fileUrl(i.document_path));
         }
       });
     }
@@ -231,7 +217,7 @@ export function Workspace({ demo }: { demo: boolean }) {
         due_date: current.due_date,
         notes: current.notes,
         ...totals(lines),
-        extracted_fields: lines as unknown as Json,
+        extracted_fields: lines,
         status: next,
       };
       if (demo) {
@@ -254,18 +240,11 @@ export function Workspace({ demo }: { demo: boolean }) {
         S(updated);
       } else {
         const existing = invoices.some((i) => i.id === current.id);
-        const r = existing
-          ? await supabase.from("invoices").update(payload).eq("id", current.id).select().single()
-          : await supabase
-              .from("invoices")
-              .insert({ ...current, ...payload })
-              .select()
-              .single();
-        fail(r.error);
-        if (r.data) {
-          S(r.data);
-          await load();
-        }
+        const saved = existing
+          ? await module3.updateInvoice(current.id, payload)
+          : await module3.createInvoice({ ...current, ...payload });
+        S(saved);
+        await load();
       }
       M("Facture enregistrée.");
     });
@@ -275,14 +254,9 @@ export function Workspace({ demo }: { demo: boolean }) {
     await action(async () => {
       let count = 0;
       for (const f of Array.from(files)) {
-        if (
-          !["application/pdf", "image/jpeg", "image/png", "image/webp"].includes(f.type) ||
-          f.size > 10 * 1024 * 1024
-        )
+        if (f.type !== "application/pdf" || f.size > 10 * 1024 * 1024)
           throw new Error(
-            "Utilisez un PDF, JPG, PNG ou WebP de moins de 10 Mo. " +
-              count +
-              " pièce(s) déjà importée(s).",
+            "Utilisez un PDF de moins de 10 Mo. " + count + " pièce(s) déjà importée(s).",
           );
         const i = {
           ...blankInvoice(orgId, importKind, user),
@@ -294,11 +268,8 @@ export function Workspace({ demo }: { demo: boolean }) {
           BL((a) => ({ ...a, [i.id]: url }));
           I((a) => [i, ...a]);
         } else {
-          const path = orgId + "/" + i.id + "/" + f.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-          const u = await supabase.storage.from("finance-documents").upload(path, f);
-          fail(u.error);
-          const r = await supabase.from("invoices").insert({ ...i, document_path: path });
-          fail(r.error);
+          const document = await module2.upload(orgId, f);
+          await module3.createInvoice({ ...i, document_path: document.document_id });
         }
         count++;
       }
@@ -342,18 +313,13 @@ export function Workspace({ demo }: { demo: boolean }) {
           ...a,
         ]);
       } else {
-        const r = await supabase.from("invoice_payments").insert({
-          invoice_id: invoice.id,
+        const updated = await module3.payment(invoice.id, {
           amount: cents / 100,
-          created_by: user,
           paid_at: String(f.get("date")),
           method: String(f.get("method")),
         });
-        fail(r.error);
+        S(updated);
         await load();
-        const s = await supabase.from("invoices").select("*").eq("id", invoice.id).single();
-        fail(s.error);
-        S(s.data);
       }
       M("Paiement enregistré.");
     });
@@ -469,8 +435,8 @@ export function Workspace({ demo }: { demo: boolean }) {
               demo
                 ? location.assign("/")
                 : void action(async () => {
-                    const r = await supabase.auth.signOut();
-                    fail(r.error);
+                    await module1.auth.logout();
+                    location.assign("/connexion");
                   })
             }
           >
@@ -704,7 +670,7 @@ export function Workspace({ demo }: { demo: boolean }) {
                       aria-label="Importer des factures"
                       type="file"
                       multiple
-                      accept="application/pdf,image/jpeg,image/png,image/webp"
+                      accept="application/pdf"
                       disabled={busy}
                       onChange={(e) => {
                         void upload(e.target.files);
@@ -777,8 +743,11 @@ export function Workspace({ demo }: { demo: boolean }) {
                       <Building2 />
                       <h3>{o.name}</h3>
                       <p>
-                        {demo ? metrics(a).pending : summary?.pending ?? "—"} pièces à traiter ·{" "}
-                        {demo ? a.filter((i) => i.status === "needs_correction").length : summary?.needs_correction ?? "—"} à corriger
+                        {demo ? metrics(a).pending : (summary?.pending ?? "—")} pièces à traiter ·{" "}
+                        {demo
+                          ? a.filter((i) => i.status === "needs_correction").length
+                          : (summary?.needs_correction ?? "—")}{" "}
+                        à corriger
                       </p>
                       <span>Ouvrir le dossier →</span>
                     </button>

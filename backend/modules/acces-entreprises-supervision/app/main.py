@@ -1,4 +1,4 @@
-"""Module 1 API, isolated from the existing Supabase application."""
+"""PostgreSQL-backed authentication and organization API."""
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from secrets import token_urlsafe
@@ -6,13 +6,13 @@ from typing import Literal
 import bcrypt
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session as DbSession
 from .database import database_url, make_session_factory
 from .models import User, Organization, Membership, Session, Invitation, now
 
-app = FastAPI(title="Mizane - module 1 (prototype, tests uniquement)")
+app = FastAPI(title="Mizane - accès, entreprises et supervision")
 _factory = None
 
 def db():
@@ -140,6 +140,13 @@ def get_org(org_id: str, user: User = Depends(identity), session: DbSession = De
     membership = member(session, org_id, user)
     return org_data(session.get(Organization, org_id), membership.role)
 
+@app.get("/organizations/{org_id}/permissions")
+def permissions(org_id: str, user: User = Depends(identity), session: DbSession = Depends(db)):
+    membership = member(session, org_id, user)
+    manager = membership.role in ("company_owner", "firm_manager")
+    processor = manager or membership.role == "accountant"
+    return {"manager": manager, "processor": processor, "role": membership.role}
+
 @app.get("/organizations/{org_id}/members")
 def members(org_id: str, user: User = Depends(identity), session: DbSession = Depends(db)):
     member(session, org_id, user, manager=True)
@@ -184,9 +191,20 @@ def accept(body: InviteIn, user: User = Depends(identity), session: DbSession = 
 
 @app.get("/supervision")
 def supervision(user: User = Depends(identity), session: DbSession = Depends(db)):
-    # Invoice indicators are supplied later by module 3; never invent financial data.
-    return {"organizations": list_orgs(user, session), "indicators": None}
-
-# The production entry point never exposes the independent prototype identity.
-prototype_app = app
-from .transition import app  # noqa: E402,F811
+    organizations = list_orgs(user, session)
+    summaries = []
+    for organization in organizations:
+        counts = session.execute(
+            text(
+                "SELECT COUNT(*) FILTER (WHERE status IN ('imported', 'needs_review', 'needs_correction')) AS pending, "
+                "COUNT(*) FILTER (WHERE status = 'needs_correction') AS needs_correction "
+                "FROM m3_invoices WHERE organization_id = :organization_id"
+            ),
+            {"organization_id": organization["id"]},
+        ).one()
+        summaries.append({
+            "organization_id": organization["id"],
+            "pending": counts.pending,
+            "needs_correction": counts.needs_correction,
+        })
+    return summaries

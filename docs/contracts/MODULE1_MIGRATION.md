@@ -1,49 +1,35 @@
-# Module 1 — inventaire et contrat de migration proposé
+# Module 1 — identité et transition de données
 
-État actuel : une passerelle FastAPI est raccordée au code React du module 1. Elle réutilise la session Supabase et les données existantes via PostgREST ; elle ne crée pas une seconde identité. L’API principale n’expose plus l’inscription du prototype. Le contrat ci-dessous reste une cible de migration : certaines opérations ne sont pas encore implémentées. Voir `backend/modules/acces-entreprises-supervision/README.md` pour le périmètre effectivement connecté. Le parcours navigateur complet avec Auth/PostgREST réels n’a pas été vérifié.
+## Architecture actuellement raccordée
 
-## Inventaire des écrans et actions
+Le module 1 est l’autorité locale pour les utilisateurs, les sessions, les organisations, leurs membres, les invitations et les permissions. Il utilise PostgreSQL via `DATABASE_URL`. Les modules 2 et 3 valident les mêmes sessions et contrôlent `m1_memberships`.
 
-| Écran ou fonction | Situation actuelle |
+Les jetons Bearer sont générés aléatoirement ; seuls leurs hash SHA-256 sont conservés dans `m1_sessions`. Les mots de passe sont stockés sous forme de hash bcrypt. Les sessions expirent après huit heures ; les invitations sont à usage unique et expirent après sept jours.
+
+## Endpoints disponibles
+
+| Méthode et chemin | Fonction |
 | --- | --- |
-| Connexion / inscription | E-mail et mot de passe avec Supabase Auth ; lien de confirmation par e-mail selon la configuration ; connexion Google via Lovable. |
-| Session et déconnexion | La route protégée vérifie `supabase.auth.getUser()` ; l’espace suit la session et appelle `signOut`. |
-| Profil | Lecture et mise à jour de `profiles` via Supabase. |
-| Organisations | Lecture de `organizations`, création et sélection d’une organisation. |
-| Rôles | Lecture de `organization_members` et appels aux fonctions `can_manage_organization` et `can_process_organization_documents`. |
-| Invitations | Création et acceptation de codes via les fonctions Supabase correspondantes. |
-| Supervision | Liste des entreprises et compteurs calculés depuis les factures chargées dans l’espace. |
-| Interface | Composants partagés et menu ; `workspace.tsx` mélange ces fonctions avec celles des modules 2 et 3. |
+| `POST /auth/register`, `POST /auth/login` | Créer un compte ou ouvrir une session |
+| `GET /auth/session`, `GET /me`, `PATCH /me`, `POST /auth/logout` | Lire le compte, modifier son profil et révoquer sa session |
+| `GET /organizations`, `POST /organizations` | Lister les organisations accessibles ou en créer une |
+| `GET /organizations/{id}`, `GET /organizations/{id}/permissions` | Lire une organisation et ses permissions |
+| `GET /organizations/{id}/members`, `PATCH /organizations/{id}/members/{user_id}` | Gérer les membres et leurs rôles |
+| `POST /organizations/{id}/invitations`, `POST /invitations/accept` | Créer et accepter une invitation |
+| `GET /supervision` | Retourner les compteurs des organisations du membre |
 
-## Dépendances existantes
+Le rôle `company_owner` est attribué au créateur d’une entreprise ; le créateur d’un cabinet reçoit `firm_manager`. Les gestionnaires peuvent inviter et modifier les rôles ; une invitation acceptée ajoute un `accountant`. Les liens cabinet–client ne sont pas encore implémentés.
 
-Les migrations locales existantes définissent notamment `profiles`, `organizations`, `organization_members`, `accounting_firm_clients` et `organization_invitations`. Elles lient les identités à `auth.users` et utilisent `auth.uid()` dans les politiques. Les factures référencent `organizations` ; les politiques des factures, paiements, événements et documents s’appuient sur les mêmes fonctions d’appartenance et rôles. Les fichiers de migration et les configurations existantes restent inchangés.
+## Échanges avec les autres modules
 
-La connexion actuelle permet également aux modules 2 et 3 d’accéder à Supabase. Une session FastAPI distincte ne donne pas automatiquement une session Supabase : les comptes, identifiants et organisations doivent être reliés de manière vérifiable avant la bascule. Les mots de passe existants ne sont pas disponibles dans le code local pour une migration transparente. La confirmation e-mail, Google OAuth et la conservation des données nécessitent aussi un plan de transition validé.
+- Module 2 : `POST /invoices/upload` reçoit `organization_id` et un PDF en multipart ; `GET /invoices/documents/{document_id}/file` vérifie le jeton et l’appartenance avant de renvoyer le fichier.
+- Module 3 : les routes `/invoices`, `/invoices/{id}`, `/invoices/{id}/events` et `/invoices/{id}/payments` vérifient la session partagée et l’organisation.
+- Les trois modules utilisent une base commune et des tables Alembic indépendantes (`m1_alembic_version`, `m2_alembic_version`, `m3_alembic_version`). Appliquer les migrations dans l’ordre 1 → 2 → 3.
 
-## Contrat proposé pour FastAPI
+## Limites de validation
 
-Ces endpoints sont à compléter et à préciser pendant la transition. Les réponses d’erreur doivent distinguer requête invalide, absence de session, accès interdit et ressource absente sans divulguer les données d’une autre organisation. Le prototype et ses limites sont décrits dans `backend/modules/acces-entreprises-supervision/README.md`.
+Les tests backend utilisent SQLite et des identités fictives. Les tests frontend utilisent des mocks. Les migrations n’ont pas encore été exécutées sur un serveur PostgreSQL pour cette architecture, et aucun parcours navigateur réel à deux utilisateurs/deux organisations n’a été réalisé. Ne pas traiter ces résultats comme une validation de production.
 
-| Méthode et chemin | But | Autorisation attendue |
-| --- | --- | --- |
-| `POST /auth/register` | Inscription | Public ; validation du compte selon le mode retenu. |
-| `POST /auth/login` | Connexion et création de session | Public ; vérification des identifiants. |
-| `GET /auth/session` | Utilisateur et session courants | Session valide. |
-| `POST /auth/logout` | Révocation de la session | Session valide. |
-| `GET /me`, `PATCH /me` | Lire et modifier son profil | Utilisateur courant uniquement. |
-| `GET /organizations`, `POST /organizations` | Lister les organisations accessibles et en créer une | Session valide ; association du créateur à la nouvelle organisation. |
-| `GET /organizations/{id}` | Détails d’une organisation | Membre autorisé ou lien cabinet–client autorisé. |
-| `GET /organizations/{id}/members` | Liste des membres et rôles | Accès limité selon les permissions convenues. |
-| `PATCH /organizations/{id}/members/{user_id}` | Modifier un rôle | Gestionnaire autorisé ; empêcher la suppression accidentelle du dernier responsable. |
-| `POST /organizations/{id}/invitations` | Créer une invitation | Gestionnaire autorisé. |
-| `POST /invitations/accept` | Accepter un code valide | Session valide ; code à usage et durée limités. |
-| `GET /organizations/{id}/assignments` | Lire les affectations comptable–entreprise | Accès limité aux acteurs autorisés. |
-| `POST /organizations/{id}/assignments` | Créer une affectation | Gestionnaire autorisé et consentement approprié à définir. |
-| `GET /supervision` | Dossiers et indicateurs autorisés | Session valide ; filtrage côté serveur par organisation. |
+## Données Supabase existantes
 
-La forme des réponses, les rôles exacts, les droits de consultation et les règles d’affectation restent à convenir. Les données du tableau de bord dépendent des factures du module 3 ; leur source et le contrat d’échange devront être définis avec sa responsable.
-
-## Vérifications prévues
-
-Utiliser deux comptes et deux organisations fictifs : accès autorisé à sa propre organisation, accès refusé à l’autre, liste filtrée, invitation interdite pour un non-gestionnaire, acceptation contrôlée et session révoquée. Vérifier séparément le parcours Supabase restant des modules 2 et 3 et la continuité des données avant toute bascule.
+Les anciennes migrations SQL/Drizzle restent une référence pour le mapping. Le contenu de la base hébergée n’a pas été inspecté ; aucun compte ni fichier n’a été exporté, importé ou supprimé. Avant une migration de données, obtenir l’inventaire anonymisé et faire valider le plan non destructif dans [docs/SUPABASE_TO_POSTGRES.md](../SUPABASE_TO_POSTGRES.md). Les mots de passe existants pourraient nécessiter une réinitialisation ; aucun mécanisme de migration automatique n’est fourni.

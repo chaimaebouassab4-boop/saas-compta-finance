@@ -1,29 +1,19 @@
-# FastAPI du module 1 — transition d’identité commune
+# Module 1 — comptes et organisations PostgreSQL
 
-Le point d’entrée `app.main:app` expose la passerelle de transition. Il ne propose ni inscription ni connexion distinctes. Les utilisateurs gardent leur session Supabase (y compris Google, renouvellement et déconnexion), leur identifiant et leurs organisations. Le frontend envoie le jeton courant à FastAPI ; FastAPI vérifie le compte via `/auth/v1/user` puis utilise PostgREST avec ce même jeton. Les règles RLS et fonctions PostgreSQL existantes continuent donc à s’appliquer, sans clé service_role.
+FastAPI gère l’inscription, la connexion, les sessions, les profils, les organisations, leurs membres, les invitations et les permissions. Les mots de passe sont stockés sous forme de hash bcrypt ; les jetons aléatoires de session sont stockés sous forme de hash et expirent après huit heures.
 
-Il s’agit d’une migration des appels métier vers FastAPI, pas encore d’une sortie complète de Supabase. Aucune nouvelle identité ni synchronisation de tables n’est créée. Les tables `m1_*` du prototype ne sont pas utilisées par la passerelle. Ne pas appliquer leur migration à la base existante.
+## Configuration et lancement
 
-## Démarrage local
+Configurer `DATABASE_URL` dans `.env` à partir de `.env.example`. Tous les modules backend doivent utiliser la même base PostgreSQL.
 
-Depuis ce dossier, installer les dépendances de `requirements.txt` dans un environnement Python puis configurer `SUPABASE_URL` et `SUPABASE_PUBLISHABLE_KEY` côté serveur, pour le même projet que le frontend. Utiliser uniquement la clé publique, jamais une clé service_role. Le fichier `.env.example` documente les noms ; l’application ne charge pas automatiquement un fichier `.env`.
+Appliquer d’abord les migrations des modules dans cet ordre : module 1, module 2, module 3. Depuis chaque dossier backend, lancer `alembic upgrade head`. Puis démarrer :
 
 ```powershell
 python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Lancer ensuite `npm run dev` depuis le module frontend. Vite transmet `/api/module1/*` à FastAPI. En déploiement, prévoir ce même routage avec le reverse proxy et HTTPS : la configuration de développement Vite ne configure pas l’hébergement.
-
-## Périmètre connecté
-
-Organisations (liste/création/sélection), droits et rôle courant, invitations (création/acceptation), profil et compteurs de supervision passent par FastAPI. Les routes de liste de membres et de modification de rôle ainsi que les méthodes du client sont disponibles ; il n’existait pas d’écran d’administration complet des membres et aucun nouvel écran n’est ajouté ici.
-
-Les opérations de factures, documents, validation, ventes et paiements restent sur Supabase avec la même session. Le tableau de bord financier est inchangé. Seule la projection de supervision des entreprises lit les statuts de factures côté serveur, sans les modifier. Les affectations cabinet–client continuent à dépendre du schéma et des règles existants.
+Le frontend transmet `/api/module1/*` au port 8000. L’API utilise un jeton Bearer partagé par les autres services FastAPI ; chaque service vérifie le hash du jeton et l’appartenance à l’organisation dans PostgreSQL.
 
 ## Vérification
 
-`python -m pytest -q` vérifie le prototype SQLite et la passerelle avec un service amont simulé. Ces tests ne valident pas un parcours réel de production.
-
-`tests/postgres_check.py` crée un cluster PostgreSQL temporaire et applique les cinq migrations Supabase existantes, avec des substituts locaux minimaux pour les schémas Auth/Storage. Il vérifie deux identités fictives, deux organisations, l’isolation et les invitations. Définir `PG_BIN` vers le dossier des exécutables PostgreSQL. Ce test ne touche pas aux bases existantes. Il conserve ses fichiers temporaires et arrête son instance.
-
-Restent à vérifier : session réelle avec deux comptes de test du projet, chaîne navigateur → FastAPI → Auth/PostgREST → PostgreSQL, configuration serveur/hébergement et cohérence entre les migrations locales et celles effectivement déployées. Le module n’est pas déclaré prêt pour PR avant cette validation.
+`python -m pytest -q` utilise SQLite et des comptes fictifs. Ces tests ne se connectent pas à la base PostgreSQL hébergée. Ne pas importer les données Supabase avant d’avoir examiné l’inventaire anonymisé et validé un plan de migration.
