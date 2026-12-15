@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState, useEffect } from "react";
-import { module1 } from "@/lib/module1-api";
+import { getAccessToken, module1 } from "@/lib/module1-api";
 export const Route = createFileRoute("/connexion")({ component: ConnexionPage });
 function ConnexionPage() {
   const [isSigningUp, setIsSigningUp] = useState(false),
@@ -16,16 +16,25 @@ function ConnexionPage() {
       const email = String(formData.get("email")),
         password = String(formData.get("password"));
       if (isSigningUp) {
+        const kind = String(formData.get("kind"));
         await module1.auth.register({
           email,
           password,
           full_name: String(formData.get("name")),
+        });
+        await module1.createOrganization({
+          name: String(formData.get("organization")),
+          kind: kind === "accounting_firm" ? "accounting_firm" : "company",
         });
       } else {
         await module1.auth.login({ email, password });
       }
       location.assign("/espace");
     } catch (e) {
+      if (getAccessToken()) {
+        location.assign("/espace");
+        return;
+      }
       setMessage(e instanceof Error ? e.message : "Connexion impossible.");
     } finally {
       setIsSubmitting(false);
@@ -68,6 +77,10 @@ function ConnexionPage() {
                   <option value="company">Entreprise</option>
                   <option value="accounting_firm">Cabinet comptable</option>
                 </select>
+              </label>
+              <label>
+                Nom de l’organisation
+                <input name="organization" required autoComplete="organization" />
               </label>
             </>
           )}
