@@ -82,7 +82,7 @@ def pdf_bytes():
     return output.getvalue()
 
 
-def test_upload_uses_shared_postgres_identity_and_tenant(client):
+def test_upload_uses_authenticated_identity_and_tenant(client):
     test_client, factory = client
     response = test_client.post(
         "/invoices/upload",
@@ -93,10 +93,16 @@ def test_upload_uses_shared_postgres_identity_and_tenant(client):
 
     assert response.status_code == 201, response.text
     uploaded = response.json()
+    
+    document_id = uploaded["document"]["id"]
     with factory() as db:
         row = db.execute(
-            text("SELECT organization_id, uploaded_by FROM m2_documents WHERE id = :id"),
-            {"id": uploaded["document_id"]},
+            text("""
+            SELECT organization_id, uploaded_by
+            FROM m2_documents
+            WHERE id = :id
+        """),
+            {"id": document_id},
         ).one()
     assert row.organization_id == ORG_A
     assert row.uploaded_by == USER_A
