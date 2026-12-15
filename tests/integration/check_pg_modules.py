@@ -55,6 +55,8 @@ try:
     # API test in a separate process so the three packages named app cannot collide.
     probe=run([sys.executable,str(ROOT/'tests/integration/upload_probe.py')],cwd=ROOT,env={**os.environ,'DATABASE_URL':URL,'STORAGE_PATH':str(TMP/'uploads')})
     print('UPLOAD PROBE:',probe.strip(),flush=True)
+    supervision=run([sys.executable,str(ROOT/'tests/integration/module1_supervision_probe.py')],cwd=ROOT,env={**os.environ,'DATABASE_URL':URL})
+    print('SUPERVISION PROBE:',supervision.strip(),flush=True)
 finally:
     if started:
         with (TMP/'pg_stop.log').open('w') as log:

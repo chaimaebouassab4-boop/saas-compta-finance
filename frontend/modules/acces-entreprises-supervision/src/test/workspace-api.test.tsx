@@ -9,6 +9,7 @@ const apis = vi.hoisted(() => ({
     profile: vi.fn(),
     permissions: vi.fn(),
     supervision: vi.fn(),
+    members: vi.fn(),
   },
   module2: { upload: vi.fn(), fileUrl: vi.fn() },
   module3: {
@@ -45,6 +46,7 @@ describe("PostgreSQL-backed workspace", () => {
     apis.module1.supervision.mockResolvedValue([
       { organization_id: "org-test", pending: 0, needs_correction: 0 },
     ]);
+    apis.module1.members.mockResolvedValue([]);
     apis.module2.upload.mockResolvedValue({
       document_id: "document-test",
       filename: "facture-test.pdf",

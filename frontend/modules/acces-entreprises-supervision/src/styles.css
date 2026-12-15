@@ -1295,9 +1295,13 @@ td small {
     width: 15px;
   }
   .workspace-label,
-  .org-pill,
-  .sidebar-bottom {
+  .org-pill {
     display: none;
+  }
+  .sidebar-bottom {
+    display: flex;
+    margin-top: 12px;
+    padding-top: 12px;
   }
   .work-main {
     margin: 0;
@@ -1347,6 +1351,9 @@ td small {
   }
   .stat-grid {
     gap: 10px;
+  }
+  .supervision-stats {
+    grid-template-columns: 1fr;
   }
   .stat-card {
     padding: 16px;
@@ -1463,5 +1470,73 @@ td small {
   }
   .brand span {
     max-width: 100px;
+  }
+}
+.org-select {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 10px;
+  color: #66758f;
+}
+.org-select select {
+  max-width: 280px;
+}
+.demo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.demo-actions .btn,
+.notice .btn {
+  font-size: 11px;
+  padding: 8px 10px;
+}
+.notice.alert {
+  background: #fff4f2;
+  border-color: #f0d0c8;
+  color: #8a3b32 !important;
+}
+.supervision-panel h3 {
+  margin-top: 22px;
+}
+.member-table caption {
+  caption-side: top;
+  text-align: left;
+  font-size: 12px;
+  margin-bottom: 8px;
+}
+.badge.accountant {
+  background: #e7f6ee;
+  color: #1d7a46;
+}
+.empty.compact {
+  padding: 12px 0 4px;
+}
+.empty.compact h3 {
+  margin: 0 0 6px;
+  font-size: 16px;
+}
+@media (max-width: 750px) {
+  .supervision-stats {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .org-select,
+  .org-select select,
+  .header-right {
+    width: 100%;
+  }
+  .org-select select {
+    max-width: none;
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .demo-actions .btn {
+    min-height: 44px;
+  }
+  .member-table {
+    font-size: 12px;
   }
 }

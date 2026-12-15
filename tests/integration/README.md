@@ -16,3 +16,7 @@ python -m dotenv -f 'backend/modules/acces-entreprises-supervision/.env' run -- 
 ```
 
 Le module 2 lit `DATABASE_URL` depuis l'environnement du processus : son fichier `.env` doit être chargé par le lanceur (`python -m dotenv run`, par exemple). Les trois modules doivent recevoir la même URL PostgreSQL. Aucun mot de passe ne doit être ajouté au dépôt.
+
+## Supervision du module 1
+
+`module1_supervision_probe.py` rejoue, sur la même base jetable, deux comptes fictifs, un cabinet et une entreprise, une invitation, des factures insérées uniquement pour les compteurs, puis `GET /supervision` et `GET /members`. Il refuse une URL dont le nom de base contient `prod`. Il efface ensuite les lignes qu’il a créées. Le mode démo du navigateur, décrit dans [docs/DEMO.md](../../docs/DEMO.md), n’utilise pas cette base.

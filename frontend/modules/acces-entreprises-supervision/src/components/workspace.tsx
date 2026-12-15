@@ -16,7 +16,6 @@ import {
 } from "lucide-react";
 import {
   blankInvoice,
-  demoInvoices,
   issues,
   labels,
   metrics,
@@ -25,9 +24,22 @@ import {
   totals,
 } from "@/lib/finance";
 import type { Invoice, Line } from "@/lib/finance";
-import { module1, type Organization as Org, type Supervision } from "@/lib/module1-api";
+import { module1, type Member, type Organization as Org, type Supervision } from "@/lib/module1-api";
 import { module2 } from "@/lib/module2-api";
 import { module3 } from "@/lib/module3-api";
+import { CabinetDashboard } from "@/components/cabinet-dashboard";
+import {
+  DEMO_NADIA_ID,
+  DEMO_PDF_INVOICE_ID,
+  buildDemoPdf,
+  demoAccounts,
+  demoInvoiceCatalog,
+  isManagerRole,
+  membersFor,
+  membershipFor,
+  organizationsFor,
+  roleLabel,
+} from "@/lib/demo-cabinet";
 type Event = {
   action: string;
   created_at: string;
@@ -68,6 +80,17 @@ export function Workspace({ demo }: { demo: boolean }) {
     [importKind, IK] = useState<Invoice["kind"]>("purchase"),
     [invite, IN] = useState("");
   const [supervision, setSupervision] = useState<Supervision[]>([]);
+  const [supervisionState, setSupervisionState] = useState<"loading" | "ready" | "error">("loading");
+  const [members, setMembers] = useState<Member[]>([]);
+  const [membersState, setMembersState] = useState<
+    "idle" | "loading" | "ready" | "error" | "forbidden"
+  >("idle");
+  const [membersAttempt, setMembersAttempt] = useState(0);
+  const [figuresReady, setFiguresReady] = useState(false);
+  const [boot, setBoot] = useState<"loading" | "ready" | "error">("loading");
+  const [demoAccount, setDemoAccount] = useState(DEMO_NADIA_ID);
+  const [demoEpoch, setDemoEpoch] = useState(0);
+  const [access, setAccess] = useState<"loading" | "ready">("loading");
   const org = orgs.find((o) => o.id === orgId),
     scoped = invoices.filter((i) => i.organization_id === orgId),
     stats = metrics(scoped);
@@ -76,26 +99,71 @@ export function Workspace({ demo }: { demo: boolean }) {
     if (demo && selected) demoHistory.current[selected.id] = events;
   }, [events, selected, demo]);
   async function load() {
-    const a = await module1.organizations();
-    const b = await Promise.all(a.map((organization) => module3.invoices(organization.id)));
-    O(a);
-    I(b.flat());
-    OI((prev) => prev || a[0]?.id || "");
-    setSupervision(await module1.supervision());
+    setSupervisionState("loading");
+    setFiguresReady(false);
+    try {
+      const organizations = await module1.organizations();
+      const invoiceGroups = await Promise.all(
+        organizations.map((organization) => module3.invoices(organization.id)),
+      );
+      const summaries = await module1.supervision();
+      O(organizations);
+      I(invoiceGroups.flat());
+      OI((prev) =>
+        prev && organizations.some((organization) => organization.id === prev)
+          ? prev
+          : organizations[0]?.id || "",
+      );
+      setSupervision(summaries);
+      setSupervisionState("ready");
+      setFiguresReady(true);
+      setBoot("ready");
+    } catch (error) {
+      setSupervisionState("error");
+      setFiguresReady(false);
+      setBoot("error");
+      throw error;
+    }
   }
   useEffect(() => {
     let active = true;
+    let demoUrl = "";
     if (demo) {
-      O([{ id: "demo", name: "Atlas Studio · Démonstration", kind: "company" }]);
-      OI("demo");
-      I(demoInvoices());
-      U("demo");
-      N("Salma");
-      PR(true);
-      MA(true);
-      R("Comptable · Démo");
+      const account = demoAccounts.find((item) => item.id === demoAccount) ?? demoAccounts[0];
+      if (!account) return;
+      const visible = organizationsFor(account.id);
+      const selectedOrg = visible.find((item) => item.id === "demo-atelier")?.id || visible[0]?.id || "";
+      const membership = membershipFor(account.id, selectedOrg);
+      const managerRole = isManagerRole(membership?.role);
+      O(visible);
+      OI(selectedOrg);
+      I(demoInvoiceCatalog().filter((invoice) => visible.some((item) => item.id === invoice.organization_id)));
+      U(account.id);
+      N(account.full_name);
+      AV("");
+      PR(managerRole || membership?.role === "accountant");
+      MA(managerRole);
+      R(roleLabel(membership?.role) + " · Démo");
+      setMembers(managerRole ? membersFor(selectedOrg) : []);
+      setMembersState(managerRole ? "ready" : "forbidden");
+      setSupervision([]);
+      setSupervisionState("ready");
+      setFiguresReady(true);
+      setBoot("ready");
+      setAccess("ready");
+      S(null);
+      M("");
+      if (typeof URL !== "undefined" && typeof URL.createObjectURL === "function") {
+        demoUrl = URL.createObjectURL(buildDemoPdf());
+        BL({ [DEMO_PDF_INVOICE_ID]: demoUrl });
+      } else {
+        BL({});
+      }
       B(false);
-      return;
+      return () => {
+        active = false;
+        if (demoUrl && typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(demoUrl);
+      };
     }
     (async () => {
       try {
@@ -107,6 +175,10 @@ export function Workspace({ demo }: { demo: boolean }) {
         AV(profile.avatar_url || "");
         await load();
       } catch (e) {
+        if (!active) return;
+        setBoot("error");
+        setFiguresReady(false);
+        setSupervisionState("error");
         M("Chargement impossible : " + errorText(e));
       } finally {
         if (active) B(false);
@@ -115,11 +187,23 @@ export function Workspace({ demo }: { demo: boolean }) {
     return () => {
       active = false;
     };
-  }, [demo]);
+  }, [demo, demoAccount, demoEpoch]);
   useEffect(() => {
-    if (!orgId || demo) return;
+    if (!orgId || demo) {
+      if (!demo || !orgId) return;
+      const membership = membershipFor(demoAccount, orgId);
+      const managerRole = isManagerRole(membership?.role);
+      PR(managerRole || membership?.role === "accountant");
+      MA(managerRole);
+      R(roleLabel(membership?.role) + " · Démo");
+      setMembers(managerRole ? membersFor(orgId) : []);
+      setMembersState(managerRole ? "ready" : "forbidden");
+      setAccess("ready");
+      return;
+    }
     PR(false);
     MA(false);
+    setAccess("loading");
     let active = true;
     (async () => {
       try {
@@ -127,22 +211,40 @@ export function Workspace({ demo }: { demo: boolean }) {
         if (active) {
           PR(permissions.processor);
           MA(permissions.manager);
-          R(
-            permissions.role === "firm_manager"
-              ? "Responsable du cabinet"
-              : permissions.processor
-                ? "Comptable"
-                : "Entreprise",
-          );
+          R(roleLabel(permissions.role || undefined));
+          setAccess("ready");
         }
       } catch (e) {
-        M(errorText(e));
+        if (active) M(errorText(e));
       }
     })();
     return () => {
       active = false;
     };
-  }, [orgId, user, demo]);
+  }, [orgId, user, demo, demoAccount]);
+  useEffect(() => {
+    if (demo || !orgId || access !== "ready") return;
+    if (!manager) {
+      setMembers([]);
+      setMembersState("forbidden");
+      return;
+    }
+    let active = true;
+    setMembersState("loading");
+    module1
+      .members(orgId)
+      .then((rows) => {
+        if (!active) return;
+        setMembers(rows);
+        setMembersState("ready");
+      })
+      .catch(() => {
+        if (active) setMembersState("error");
+      });
+    return () => {
+      active = false;
+    };
+  }, [demo, orgId, manager, access, membersAttempt]);
   async function action(fn: () => Promise<void>) {
     B(true);
     M("");
@@ -324,6 +426,18 @@ export function Workspace({ demo }: { demo: boolean }) {
       M("Paiement enregistré.");
     });
   }
+  const summary = supervision.find((entry) => entry.organization_id === orgId);
+  const dossiersReady = demo ? figuresReady : supervisionState === "ready";
+  const dossiersPending = dossiersReady
+    ? demo
+      ? stats.pending
+      : (summary?.pending ?? null)
+    : null;
+  const dossiersCorrection = dossiersReady
+    ? demo
+      ? scoped.filter((invoice) => invoice.status === "needs_correction").length
+      : (summary?.needs_correction ?? null)
+    : null;
   const filtered = scoped.filter(
     (i) =>
       (i.invoice_number + " " + i.counterparty_name + " " + (i.document_name || ""))
@@ -410,6 +524,8 @@ export function Workspace({ demo }: { demo: boolean }) {
           {nav.map(([id, label, Icon]) => (
             <button
               key={id}
+              type="button"
+              aria-current={tab === id ? "page" : undefined}
               onClick={() => {
                 T(id);
                 M("");
@@ -418,7 +534,9 @@ export function Workspace({ demo }: { demo: boolean }) {
             >
               <Icon size={19} />
               {label}
-              {id === "import" && stats.pending > 0 && <b>{stats.pending}</b>}
+              {id === "import" && dossiersPending != null && dossiersPending > 0 && (
+                <b>{dossiersPending}</b>
+              )}
             </button>
           ))}
         </nav>
@@ -452,8 +570,10 @@ export function Workspace({ demo }: { demo: boolean }) {
           <div className="header-right">
             <span className="currency">MAD · Maroc</span>
             {orgs.length > 0 && (
+            <label className="org-select">
+              Organisation
               <select
-                aria-label="Entreprise active"
+                id="organisation-active"
                 value={orgId}
                 onChange={(e) => {
                   OI(e.target.value);
@@ -466,27 +586,57 @@ export function Workspace({ demo }: { demo: boolean }) {
                   </option>
                 ))}
               </select>
+            </label>
             )}
           </div>
         </header>
         <main className="work-content">
           {demo && (
-            <div className="demo-banner">
+            <div className="demo-banner" role="status">
               <span>
-                Mode démonstration · Données fictives, conservées uniquement pendant cette session.
-                Aucun OCR actif.
+                Mode démonstration · deux organisations et deux comptes fictifs, conservés
+                uniquement dans cette page. Rien n’est envoyé à l’API ni écrit en base. L’OCR
+                n’est pas actif.
               </span>
-              <a href="/connexion?inscription=1">Créer un vrai compte →</a>
+              <div className="demo-actions">
+                {demoAccounts.map((account) => (
+                  <button
+                    key={account.id}
+                    type="button"
+                    className="btn"
+                    aria-pressed={demoAccount === account.id}
+                    onClick={() => setDemoAccount(account.id)}
+                  >
+                    {account.full_name}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => {
+                    setDemoAccount(DEMO_NADIA_ID);
+                    setDemoEpoch((value) => value + 1);
+                  }}
+                >
+                  Réinitialiser la démonstration
+                </button>
+                <a href="/connexion?inscription=1">Créer un vrai compte →</a>
+              </div>
             </div>
           )}
           {message && !selected && (
-            <div className="notice" role="status">
+            <div className={boot === "error" ? "notice alert" : "notice"} role={boot === "error" ? "alert" : "status"}>
               {message}
+              {boot === "error" && !demo && (
+                <button type="button" className="btn" onClick={() => void action(load)}>
+                  Réessayer le chargement
+                </button>
+              )}
             </div>
           )}
           {busy && (
             <p role="status" className="loading">
-              Traitement en cours…
+              {boot === "loading" ? "Chargement de votre espace…" : "Traitement en cours…"}
             </p>
           )}
           <div className="page-title">
@@ -509,7 +659,7 @@ export function Workspace({ demo }: { demo: boolean }) {
               </button>
             )}
           </div>
-          {!orgId && !busy && (
+          {boot === "ready" && !orgId && (
             <section className="panel">
               <h2>Créons votre espace de travail</h2>
               <form
@@ -545,6 +695,29 @@ export function Workspace({ demo }: { demo: boolean }) {
           )}
           {orgId && tab === "dashboard" && (
             <>
+              <CabinetDashboard
+                demo={demo}
+                organizationName={org?.name || "Organisation"}
+                dossiersReady={dossiersReady}
+                pending={dossiersPending}
+                corrections={dossiersCorrection}
+                dossierError={
+                  !demo && supervisionState === "error"
+                    ? "L’API de supervision n’a pas renvoyé les compteurs."
+                    : ""
+                }
+                onRetryDossiers={() => void action(load)}
+                membersState={membersState}
+                members={members}
+                onRetryMembers={() => setMembersAttempt((value) => value + 1)}
+              />
+              {(demo || figuresReady) && (
+              <>
+              <p className="micro">
+                {demo
+                  ? "Montants fictifs de cette session, calculés sur les factures affichées."
+                  : "Montants calculés à partir des factures renvoyées par l’API. Ils ne s’affichent qu’après une réponse réussie."}
+              </p>
               <div className="stat-grid">
                 {[
                   ["Chiffre d’affaires HT", money(stats.revenue), "Ventes validées ou émises"],
@@ -622,8 +795,14 @@ export function Workspace({ demo }: { demo: boolean }) {
                   </span>
                   <h2>Un regard sur vos pièces</h2>
                   <p>
-                    <strong>{stats.pending}</strong> pièce(s) attendent une vérification. Faites
-                    avancer votre comptabilité, une facture à la fois.
+                    {dossiersReady && dossiersPending != null && dossiersCorrection != null ? (
+                      <>
+                        <strong>{dossiersPending}</strong> dossier(s) à traiter, dont{" "}
+                        <strong>{dossiersCorrection}</strong> correction(s) attendue(s).
+                      </>
+                    ) : (
+                      "Les compteurs de dossiers seront affichés lorsque l’API de supervision aura répondu."
+                    )}
                   </p>
                   <button className="btn" onClick={() => T("import")}>
                     Voir les pièces <ArrowUpRight size={16} />
@@ -642,6 +821,8 @@ export function Workspace({ demo }: { demo: boolean }) {
                 </div>
                 {table(scoped.slice(0, 5))}
               </section>
+              </>
+              )}
             </>
           )}
           {orgId && ["import", "invoices", "history"].includes(tab) && (

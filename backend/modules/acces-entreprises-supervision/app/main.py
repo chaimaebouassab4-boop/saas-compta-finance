@@ -196,15 +196,15 @@ def supervision(user: User = Depends(identity), session: DbSession = Depends(db)
     for organization in organizations:
         counts = session.execute(
             text(
-                "SELECT COUNT(*) FILTER (WHERE status IN ('imported', 'needs_review', 'needs_correction')) AS pending, "
-                "COUNT(*) FILTER (WHERE status = 'needs_correction') AS needs_correction "
+                "SELECT COALESCE(SUM(CASE WHEN status IN ('imported', 'needs_review', 'needs_correction') THEN 1 ELSE 0 END), 0) AS pending, "
+                "COALESCE(SUM(CASE WHEN status = 'needs_correction' THEN 1 ELSE 0 END), 0) AS needs_correction "
                 "FROM m3_invoices WHERE organization_id = :organization_id"
             ),
             {"organization_id": organization["id"]},
         ).one()
         summaries.append({
             "organization_id": organization["id"],
-            "pending": counts.pending,
-            "needs_correction": counts.needs_correction,
+            "pending": int(counts.pending or 0),
+            "needs_correction": int(counts.needs_correction or 0),
         })
     return summaries

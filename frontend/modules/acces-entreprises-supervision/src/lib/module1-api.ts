@@ -2,6 +2,13 @@ const TOKEN_KEY = "mizane_access_token";
 
 export type Organization = { id: string; name: string; kind: "company" | "accounting_firm" };
 export type Supervision = { organization_id: string; pending: number; needs_correction: number };
+export type Member = {
+  id: string;
+  email: string;
+  full_name: string;
+  avatar_url: string | null;
+  role: string;
+};
 export type UserProfile = {
   id: string;
   email: string;
@@ -110,9 +117,7 @@ export const module1 = {
       `/organizations/${encodeURIComponent(id)}/permissions`,
     ),
   members: (id: string) =>
-    request<{ user_id: string; role: string }[]>(
-      `/organizations/${encodeURIComponent(id)}/members`,
-    ),
+    request<Member[]>(`/organizations/${encodeURIComponent(id)}/members`),
   changeRole: (id: string, user: string, role: "accountant" | "firm_manager") =>
     request(
       `/organizations/${encodeURIComponent(id)}/members/${encodeURIComponent(user)}`,

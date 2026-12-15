@@ -33,3 +33,17 @@ Les tests backend utilisent SQLite et des identités fictives. Les tests fronten
 ## Données Supabase existantes
 
 Les anciennes migrations SQL/Drizzle restent une référence pour le mapping. Le contenu de la base hébergée n’a pas été inspecté ; aucun compte ni fichier n’a été exporté, importé ou supprimé. Avant une migration de données, obtenir l’inventaire anonymisé et faire valider le plan non destructif dans [docs/SUPABASE_TO_POSTGRES.md](../SUPABASE_TO_POSTGRES.md). Les mots de passe existants pourraient nécessiter une réinitialisation ; aucun mécanisme de migration automatique n’est fourni.
+
+## Contrat proposé, non implémenté
+
+Le tableau de bord du responsable n’affiche que les organisations dont l’utilisateur est membre. Il n’existe pas encore d’affectation cabinet → entreprise cliente distincte de `m1_memberships`. Le mode démo simule cette vue avec deux appartenances fictives en mémoire ; il ne crée aucun lien en base.
+
+Proposition à trancher avec l’équipe avant implémentation :
+
+| Méthode et chemin | Rôle | Effet |
+| --- | --- | --- |
+| `GET /organizations/{cabinet_id}/assignments` | `firm_manager` du cabinet | Lister les entreprises clientes liées et le comptable affecté |
+| `POST /organizations/{cabinet_id}/assignments` | `firm_manager` du cabinet | Lier `{ client_organization_id, accountant_user_id }` sans donner au cabinet un accès hors de cette liaison |
+| `DELETE /organizations/{cabinet_id}/assignments/{client_organization_id}` | `firm_manager` du cabinet | Retirer la liaison |
+
+Tant que ce contrat n’est pas accepté, `GET /supervision` reste limité aux organisations du membre. Les montants de ventes, d’achats et d’encaissements sont encore additionnés dans le navigateur à partir de `GET /invoices` (module 3). Un futur `GET /organizations/{id}/invoice-metrics`, côté module 3, éviterait ce calcul local. Il n’est pas ajouté ici.
