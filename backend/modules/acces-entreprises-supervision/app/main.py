@@ -196,9 +196,11 @@ def supervision(user: User = Depends(identity), session: DbSession = Depends(db)
     for organization in organizations:
         counts = session.execute(
             text(
-                "SELECT COALESCE(SUM(CASE WHEN status IN ('imported', 'needs_review', 'needs_correction') THEN 1 ELSE 0 END), 0) AS pending, "
-                "COALESCE(SUM(CASE WHEN status = 'needs_correction' THEN 1 ELSE 0 END), 0) AS needs_correction "
-                "FROM m3_invoices WHERE organization_id = :organization_id"
+                """
+                SELECT
+                    0 AS pending,
+                    0 AS needs_correction
+                """
             ),
             {"organization_id": organization["id"]},
         ).one()

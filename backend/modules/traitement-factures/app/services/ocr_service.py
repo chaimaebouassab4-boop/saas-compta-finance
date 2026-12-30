@@ -162,7 +162,18 @@ def _extract_pdf(data: bytes) -> dict:
         raise ValueError("PDF illisible ou endommagé.") from exc
 
 
+
+
 def _extract_excel(data: bytes, extension: str) -> str:
+    """
+    Extraction des fichiers Excel en conservant :
+    - les noms des feuilles ;
+    - les coordonnées des cellules ;
+    - les valeurs disponibles ;
+    - les formules Excel ;
+    - les lignes et colonnes, y compris les cellules vides.
+    """
+
     result = []
 
     if extension == ".xlsb":
@@ -173,29 +184,19 @@ def _extract_excel(data: bytes, extension: str) -> str:
                 result.append(f"\n--- Feuille : {sheet_name} ---")
 
                 with workbook.get_sheet(sheet_name) as sheet:
-                    for row in sheet.rows():
-                        values = [
-                            str(cell.v) if cell.v is not None else ""
-                            for cell in row
-                        ]
-                        if any(values):
-                            result.append(" | ".join(values))
+                    for row_index, row in enumerate(sheet.rows(), 1):
+                        values = []
 
-        return "\n".join(result)
+                        for col_index, cell in enumerate(row, 1):
+                            if cell.v is not None:
+                                values.append(
+                                    f"COL{col_index}={cell.v}"
+                                )
 
-    if extension == ".ods":
-        import pandas as pd
-
-        sheets = pd.read_excel(
-            BytesIO(data),
-            sheet_name=None,
-            engine="odf",
-            dtype=str,
-        )
-
-        for name, dataframe in sheets.items():
-            result.append(f"\n--- Feuille : {name} ---")
-            result.append(dataframe.fillna("").to_csv(index=False))
+                        if values:
+                            result.append(
+                                f"LIGNE {row_index}: " + " | ".join(values)
+                            )
 
         return "\n".join(result)
 
@@ -208,38 +209,140 @@ def _extract_excel(data: bytes, extension: str) -> str:
             result.append(f"\n--- Feuille : {sheet.name} ---")
 
             for row_index in range(sheet.nrows):
-                values = [
-                    str(sheet.cell_value(row_index, col))
-                    for col in range(sheet.ncols)
-                ]
-                if any(values):
-                    result.append(" | ".join(values))
+                values = []
+
+                for col_index in range(sheet.ncols):
+                    value = sheet.cell_value(row_index, col_index)
+
+                    if value not in ("", None):
+                        values.append(
+                            f"COL{col_index + 1}={value}"
+                        )
+
+                if values:
+                    result.append(
+                        f"LIGNE {row_index + 1}: " + " | ".join(values)
+                    )
+
+        return "\n".join(result)
+
+    if extension == ".ods":
+        import pandas as pd
+
+        sheets = pd.read_excel(
+            BytesIO(data),
+            sheet_name=None,
+            engine="odf",
+            dtype=object,
+        )
+
+        for name, dataframe in sheets.items():
+            result.append(f"\n--- Feuille : {name} ---")
+
+            for row_index, row in enumerate(
+                dataframe.itertuples(index=False, name=None), 1
+            ):
+                values = []
+
+                for col_index, value in enumerate(row, 1):
+                    if value is not None and str(value).strip():
+                        values.append(f"COL{col_index}={value}")
+
+                if values:
+                    result.append(
+                        f"LIGNE {row_index}: " + " | ".join(values)
+                    )
 
         return "\n".join(result)
 
     from openpyxl import load_workbook
 
-    workbook = load_workbook(
+    # Lecture des valeurs calculées enregistrées dans le classeur.
+    values_workbook = load_workbook(
         BytesIO(data),
-        read_only=True,
+        read_only=False,
         data_only=True,
     )
 
-    try:
-        for sheet in workbook.worksheets:
-            result.append(f"\n--- Feuille : {sheet.title} ---")
+    # Lecture des formules originales.
+    formulas_workbook = load_workbook(
+        BytesIO(data),
+        read_only=False,
+        data_only=False,
+    )
 
-            for row in sheet.iter_rows(values_only=True):
-                values = [
-                    str(value) if value is not None else ""
-                    for value in row
-                ]
-                if any(values):
-                    result.append(" | ".join(values))
+    try:
+        for value_sheet, formula_sheet in zip(
+            values_workbook.worksheets,
+            formulas_workbook.worksheets,
+        ):
+            result.append(
+                f"\n--- Feuille : {value_sheet.title} ---"
+            )
+
+            max_row = max(
+                value_sheet.max_row,
+                formula_sheet.max_row,
+            )
+            max_column = max(
+                value_sheet.max_column,
+                formula_sheet.max_column,
+            )
+
+            for row_index in range(1, max_row + 1):
+                values = []
+
+                for col_index in range(1, max_column + 1):
+                    value_cell = value_sheet.cell(
+                        row=row_index,
+                        column=col_index,
+                    )
+                    formula_cell = formula_sheet.cell(
+                        row=row_index,
+                        column=col_index,
+                    )
+
+                    calculated_value = value_cell.value
+                    formula_value = formula_cell.value
+                    coordinate = value_cell.coordinate
+
+                    if (
+                        calculated_value is None
+                        and formula_value is None
+                    ):
+                        continue
+
+                    if (
+                        isinstance(formula_value, str)
+                        and formula_value.startswith("=")
+                    ):
+                        value_text = (
+                            str(calculated_value)
+                            if calculated_value is not None
+                            else "VALEUR_CALCULEE_ABSENTE"
+                        )
+
+                        values.append(
+                            f"{coordinate}={value_text} "
+                            f"[FORMULE={formula_value}]"
+                        )
+                    else:
+                        values.append(
+                            f"{coordinate}={calculated_value}"
+                        )
+
+                if values:
+                    result.append(
+                        f"LIGNE {row_index}: " + " | ".join(values)
+                    )
+
     finally:
-        workbook.close()
+        values_workbook.close()
+        formulas_workbook.close()
 
     return "\n".join(result)
+
+
 
 
 def _decode_text(data: bytes) -> str:

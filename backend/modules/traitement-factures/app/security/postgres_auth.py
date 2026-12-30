@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 from uuid import UUID
 
-from fastapi import Depends, Form, Header, HTTPException
+from fastapi import Depends, Form, Header, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -107,3 +107,36 @@ def require_organization_access(
         organization_id=organization_id,
         user_id=user_id
     )
+
+def require_organization_access_query(
+    organization_id: UUID = Query(...),
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db)
+) -> OrganizationAccess:
+
+    user_id = authenticated_user(db, authorization)
+
+    is_member = db.execute(
+        text("""
+            SELECT 1
+            FROM m1_memberships
+            WHERE organization_id = :organization_id
+            AND user_id = :user_id
+        """),
+        {
+            "organization_id": str(organization_id),
+            "user_id": str(user_id)
+        }
+    ).scalar_one_or_none()
+
+    if is_member is None:
+        raise HTTPException(
+            status_code=403,
+            detail="Accès interdit à cette organisation"
+        )
+
+    return OrganizationAccess(
+        organization_id=organization_id,
+        user_id=user_id
+    )
+    

@@ -11,12 +11,12 @@ export default defineConfig({
     server: {
       proxy: {
         "/api/module1": {
-          target: "http://127.0.0.1:8000",
+          target: "http://127.0.0.1:8001",
           changeOrigin: true,
           rewrite: (path: string) => path.replace(/^\/api\/module1/, ""),
         },
         "/api/module2": {
-          target: "http://127.0.0.1:8001",
+          target: "http://127.0.0.1:8000",
           changeOrigin: true,
           rewrite: (path: string) => path.replace(/^\/api\/module2/, ""),
         },
