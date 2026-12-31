@@ -37,6 +37,7 @@ class Invoice(Base):
     extraction_mode: Mapped[str] = mapped_column(String(30), nullable=False, default="manual")
     extracted_fields: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    rejection_reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
     validated_by: Mapped[str | None] = mapped_column(String(36))
     validated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_by: Mapped[str] = mapped_column(String(36), nullable=False)

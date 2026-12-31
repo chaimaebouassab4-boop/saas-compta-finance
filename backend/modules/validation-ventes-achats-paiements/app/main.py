@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from .database import get_db
 from .models import Invoice, InvoiceEvent, InvoicePayment, now
-from .schemas import InvoiceCreate, InvoiceUpdate, PaymentCreate
+from .schemas import InvoiceCreate, InvoiceUpdate, PaymentCreate, ReasonBody
 from .security import authenticated_user, organization_role
 
 
@@ -46,6 +46,7 @@ def serialize(invoice: Invoice):
         if isinstance(invoice.extracted_fields, list)
         else invoice.extracted_fields,
         "notes": invoice.notes,
+        "rejection_reason": invoice.rejection_reason,
         "validated_by": invoice.validated_by,
         "validated_at": invoice.validated_at.isoformat() if invoice.validated_at else None,
         "created_by": invoice.created_by,
@@ -57,6 +58,30 @@ def serialize(invoice: Invoice):
 def can_process(role: str) -> bool:
     return role in ("company_owner", "accountant", "firm_manager")
 
+LOCKED_STATUSES = {"validated", "rejected", "partially_paid", "paid"}
+TRANSITIONS = {
+    "imported": {"needs_review", "needs_correction", "validated"},
+    "needs_review": {"needs_correction", "validated"},
+    "needs_correction": {"needs_review", "validated"},
+    "draft": {"issued"},
+    "issued": set(),
+}
+
+
+def check_transition(current: str, target: str):
+    if target != current and target not in TRANSITIONS.get(current, set()):
+        raise HTTPException(409, f"Transition interdite : {current} vers {target}")
+
+
+def load_for_processing(db: Session, authorization: str | None, invoice_id: UUID):
+    user_id = authenticated_user(db, authorization)
+    invoice = db.get(Invoice, str(invoice_id), with_for_update=True)
+    if not invoice:
+        raise HTTPException(404, "Facture introuvable")
+    role = organization_role(db, user_id, invoice.organization_id)
+    if not can_process(role):
+        raise HTTPException(403, "Action réservée au comptable ou au dirigeant")
+    return user_id, invoice
 
 def validate_issue(db: Session, values: dict, organization_id: str, kind: str, exclude_id: str | None = None):
     if (
@@ -150,8 +175,12 @@ def update_invoice(
     role = organization_role(db, user_id, invoice.organization_id)
     if user_id != invoice.created_by and not can_process(role):
         raise HTTPException(403, "Modification interdite")
+
+    if invoice.status in LOCKED_STATUSES:
+        raise HTTPException(409, "Facture verrouillée : utilisez « rouvrir » pour la corriger")
     changes = body.model_dump(exclude_unset=True)
     next_status = changes.get("status", invoice.status)
+    check_transition(invoice.status, next_status)
     if changes.get("status") in ("paid", "partially_paid"):
         raise HTTPException(422, "Le statut de paiement est géré par l’enregistrement des paiements")
     if next_status == "validated" and not can_process(role):
@@ -212,6 +241,50 @@ def update_invoice(
     db.refresh(invoice)
     return serialize(invoice)
 
+@app.post("/invoices/{invoice_id}/reject")
+def reject_invoice(
+    invoice_id: UUID,
+    body: ReasonBody,
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    user_id, invoice = load_for_processing(db, authorization, invoice_id)
+    if invoice.status not in ("imported", "needs_review", "needs_correction"):
+        raise HTTPException(409, "Seule une facture non validée peut être rejetée")
+    before = invoice.status
+    invoice.status = "rejected"
+    invoice.rejection_reason = body.reason
+    invoice.updated_at = now()
+    db.add(InvoiceEvent(invoice_id=invoice.id, user_id=user_id, action="invoice_rejected",
+                        details={"before": before, "reason": body.reason}))
+    db.commit()
+    db.refresh(invoice)
+    return serialize(invoice)
+
+
+@app.post("/invoices/{invoice_id}/reopen")
+def reopen_invoice(
+    invoice_id: UUID,
+    body: ReasonBody,
+    authorization: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    user_id, invoice = load_for_processing(db, authorization, invoice_id)
+    if invoice.status not in ("validated", "rejected"):
+        raise HTTPException(409, "Seule une facture validée ou rejetée peut être rouverte")
+    if Decimal(invoice.paid_amount) > 0:
+        raise HTTPException(409, "Une facture avec paiement ne peut pas être rouverte")
+    before = invoice.status
+    invoice.status = "needs_review"
+    invoice.validated_by = None
+    invoice.validated_at = None
+    invoice.rejection_reason = ""
+    invoice.updated_at = now()
+    db.add(InvoiceEvent(invoice_id=invoice.id, user_id=user_id, action="invoice_reopened",
+                        details={"before": before, "reason": body.reason}))
+    db.commit()
+    db.refresh(invoice)
+    return serialize(invoice)
 
 @app.get("/invoices/{invoice_id}/events")
 def invoice_events(
@@ -255,7 +328,8 @@ def create_payment(
     invoice = db.get(Invoice, str(invoice_id), with_for_update=True)
     if not invoice:
         raise HTTPException(404, "Facture introuvable")
-    organization_role(db, user_id, invoice.organization_id)
+    if not can_process(organization_role(db, user_id, invoice.organization_id)):
+        raise HTTPException(403, "Consultation de l'historique réservée au comptable ou au dirigeant")
     if invoice.kind != "sale" or invoice.status not in ("issued", "partially_paid", "paid"):
         raise HTTPException(409, "Le paiement nécessite une facture de vente émise")
     amount = Decimal(body.amount)

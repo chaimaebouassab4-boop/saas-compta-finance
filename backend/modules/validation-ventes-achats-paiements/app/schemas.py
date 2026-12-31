@@ -78,3 +78,6 @@ class InvoiceResponse(BaseModel):
     created_by: str
     created_at: str
     updated_at: str
+
+class ReasonBody(BaseModel):
+    reason: str = Field(min_length=3, max_length=500)
